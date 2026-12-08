@@ -1,10 +1,41 @@
 # meetscribe-tr 🎙️→📝
 
-Türkçe toplantı, ses ve video kayıtlarını **tamamen yerel olarak** metne döken bir komut satırı aracı. Altyapıda [faster-whisper](https://github.com/SYSTRAN/faster-whisper) var. Kayıtların bilgisayarından dışarı çıkmaz.
+[![tests](https://github.com/burakkmert/meetscribe-tr/actions/workflows/tests.yml/badge.svg)](https://github.com/burakkmert/meetscribe-tr/actions/workflows/tests.yml)
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
+
+Türkçe toplantı, ses ve video kayıtlarını **tamamen yerel olarak** metne döken bir komut satırı aracı. Konuşmacıları ayırır ve konuşmadaki hitaplardan **kimin kim olduğunu bulur**. Kayıtlarınız bilgisayarınızdan dışarı çıkmaz.
 
 ```bash
-meetscribe toplanti.mp4 -f txt srt
+meetscribe toplanti.mp4 --diarize --assign SPEAKER_02=Burak
 ```
+
+```text
+SPEAKER_00: Aynı yolun yolcusuyuz. Bak aynı yolun yolcusuyuz.
+
+SPEAKER_01: Ben çok tehlikeli ya. Benim gidecek yolum yok.
+
+Burak: Mesela ben sana Berat günaydın diyeceğim. Sen de günaydın de. Berat günaydın.
+
+Berat (tahmini): Günaydın.
+```
+
+## Nasıl çalışır
+
+```mermaid
+flowchart LR
+    A[🎙️ ses / video] --> B[faster-whisper<br/>kelime zaman damgalı metin]
+    A --> C[pyannote<br/>kim ne zaman konuştu]
+    B --> D[align.py<br/>cümle → konuşmacı]
+    C --> D
+    D --> E[names.py<br/>hitap ve tanıtmalardan isim]
+    E --> F[📝 txt / srt / vtt / json]
+```
+
+1. **Transkripsiyon:** [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (`large-v3-turbo`) her kelimeyi zaman damgasıyla çıkarır.
+2. **Konuşmacı ayırma:** [pyannote](https://github.com/pyannote/pyannote-audio) `community-1` sesi konuşmacılara böler.
+3. **Eşleştirme:** Her cümle, zaman olarak en çok örtüştüğü konuşmacıya atanır. Konuşmacı yalnızca cümle sınırında değişebilir.
+4. **İsim bulma:** "Berat günaydın" diyen kişi Berat değildir; hemen cevap veren muhtemelen Berat'tır. "Ben Okan" diyen kişi Okan'dır. Bahsetmeler ("Hüseyin hocam dediği…") hitap sayılmaz.
 
 ## Özellikler
 
