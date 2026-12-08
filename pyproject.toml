@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "meetscribe-tr"
-version = "0.1.0"
+version = "0.2.0"
 description = "Türkçe toplantı, ses ve video kayıtlarını metne döken CLI aracı (faster-whisper tabanlı)"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -15,6 +15,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]
+gpu = ["nvidia-cublas-cu12", "nvidia-cudnn-cu12>=9,<10"]
+# Önce: pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
+diarize = ["pyannote.audio>=4.0"]
 
 [project.scripts]
 meetscribe = "meetscribe.cli:main"

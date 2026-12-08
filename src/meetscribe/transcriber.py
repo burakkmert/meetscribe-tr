@@ -8,9 +8,9 @@ import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Callable, List, Optional, Union
 
-from .segment import Segment
+from .segment import Segment, Word
 
 
 @dataclass
@@ -83,13 +83,17 @@ class Transcriber:
 
     def transcribe(
         self,
-        path: str,
+        audio: Union[str, "np.ndarray"],
         on_progress: Optional[Callable[[float, float], None]] = None,
+        source: Optional[str] = None,
     ):
-        """Dosyayı metne döker. (segmentler, bilgi sözlüğü) döner."""
+        """Dosya yolunu ya da 16 kHz ses dizisini metne döker.
+
+        (segmentler, bilgi sözlüğü) döner.
+        """
         cfg = self.config
         raw_segments, info = self.model.transcribe(
-            path,
+            audio,
             language=cfg.language,
             beam_size=cfg.beam_size,
             vad_filter=cfg.vad,
@@ -103,12 +107,13 @@ class Transcriber:
 
         segments: List[Segment] = []
         for s in raw_segments:  # generator: transkripsiyon burada çalışır
-            segments.append(Segment(start=s.start, end=s.end, text=s.text))
+            words = [Word(w.start, w.end, w.word) for w in (s.words or [])]
+            segments.append(Segment(start=s.start, end=s.end, text=s.text, words=words))
             if on_progress:
                 on_progress(s.end, info.duration)
 
         meta = {
-            "source": path,
+            "source": source or (audio if isinstance(audio, str) else None),
             "model": cfg.model,
             "device": self.device,
             "compute_type": self.compute_type,
@@ -117,6 +122,13 @@ class Transcriber:
             "duration": round(info.duration, 2),
         }
         return segments, meta
+
+
+def load_audio(path: str):
+    """Ses/video dosyasını 16 kHz mono float32 diziye çevirir (PyAV ile)."""
+    from faster_whisper import decode_audio
+
+    return decode_audio(path, sampling_rate=16000)
 
 
 def print_progress(current: float, total: float) -> None:

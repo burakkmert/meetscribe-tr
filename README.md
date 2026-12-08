@@ -6,13 +6,15 @@ Türkçe toplantı, ses ve video kayıtlarını **tamamen yerel olarak** metne d
 meetscribe toplanti.mp4 -f txt srt
 ```
 
-## Özellikler (v0.1)
+## Özellikler
 
 - Ses (mp3, wav, m4a…) ve video (mp4, mkv…) girişi
 - `.txt`, `.srt`, `.vtt`, `.json` çıktı
 - Sessiz kısımları atlayan VAD filtresi
 - GPU (CUDA) varsa otomatik kullanır, yoksa CPU'da int8 ile çalışır
 - `--prompt` ile kurum içi terim ve isim ipucu verilebilir
+- **Konuşmacı ayırma (v0.2):** `SPEAKER_00: … / SPEAKER_01: …` (pyannote community-1)
+- Her çalıştırma `outputs/test01`, `outputs/test02`… klasörüne kaydedilir
 
 ## Kurulum
 
@@ -26,8 +28,11 @@ pip install -e ".[dev]"
 
 **GPU (NVIDIA) için:** faster-whisper, CUDA 12 için cuBLAS ve cuDNN 9 kütüphanelerine ihtiyaç duyar.
 
-- Linux: `pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"`
-- Windows: faster-whisper README'sindeki "GPU" bölümünde anlatılan DLL paketini indirip PATH'e ekleyin.
+```bash
+pip install -e ".[dev,gpu]"
+```
+
+Bu komut kütüphaneleri pip ile kurar. Windows'ta DLL yollarını meetscribe kendisi ekler, ayrıca PATH ayarı yapmanız gerekmez.
 
 GPU çalışmazsa araç `--device cpu` ile de çalışır, sadece daha yavaştır.
 
@@ -60,6 +65,44 @@ meetscribe toplanti.mp4 --prompt "Okan Bey, Ayşe Hanım, KPI, sprint, Jira"
 | `--no-vad` | Sessizlik filtresini kapatır |
 | `--prompt` | Modele ipucu metni verir |
 
+## Konuşmacı ayırma (v0.2)
+
+```bash
+# 1) Ekran kartı destekli PyTorch, sonra pyannote
+pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
+pip install -e ".[diarize]"
+```
+
+2. Hugging Face'te [pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) sayfasındaki şartları kabul edin.
+3. [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens) adresinden **Read** token oluşturun ve ortam değişkenine koyun (koda yazmayın):
+
+```powershell
+$env:HF_TOKEN="hf_..."          # PowerShell (yalnızca o terminal için)
+```
+
+```bash
+meetscribe toplanti.mp4 --diarize
+meetscribe toplanti.mp4 --diarize --num-speakers 2   # sayı biliniyorsa daha doğru
+```
+
+Örnek `.txt` çıktısı:
+
+```
+SPEAKER_00: Mesela ben sana Berat günaydın diyeceğim. Sen de günaydın de. Berat günaydın.
+
+SPEAKER_01: Günaydın.
+```
+
+Nasıl çalışır: Whisper her kelimeye zaman damgası verir, pyannote "kim ne zaman konuştu" aralıklarını çıkarır. Her kelime, zaman olarak en çok örtüştüğü konuşmacıya atanır; tek cümlede konuşmacı değişirse cümle bölünür (`src/meetscribe/align.py`).
+
+## Bilinen sınırlar
+
+- **Çok kısa cevaplar (< 1 sn)** yanlış kişiye atanabilir. pyannote'un bir sesi tanıması için genelde 1-2 saniyelik konuşma gerekir. Hemen ardından gelen tek kelimelik bir cevap ("Berat günaydın." → "Günaydın.") önceki konuşmacıya yazılabilir. Gerçek toplantılarda konuşmalar daha uzun olduğu için bu sorun daha az görülür.
+- **Mikrofona uzaklık önemli:** Kaydı alan kişinin sesi baskın olur, uzaktaki kişilerin kısa sözleri kaçabilir. Telefonu masanın ortasına koymak sonucu iyileştirir.
+- **Üst üste konuşma:** Aynı anda konuşulan kısımlar tek kişiye atanır; transkriptte de kelime hataları artar.
+- **Şive ve argo:** Whisper genel Türkçe üzerine eğitildiği için yöresel söyleyişlerde hata yapabilir (v0.4'te fine-tune ile iyileştirilecek).
+- **Hata ayıklama:** `-f json` çıktısındaki `metadata.diarization` alanında pyannote'un ham "kim ne zaman konuştu" sonucu bulunur. Konuşmacı hatası pyannote'tan mı, eşleştirmeden mi geliyor, buradan görülebilir.
+
 ## Testler
 
 ```bash
@@ -69,7 +112,7 @@ pytest
 ## Yol haritası
 
 - [x] **v0.1:** Ses/video → txt/srt/vtt/json
-- [ ] **v0.2:** Konuşmacı ayırma (diarization) → `SPEAKER_00: …`
+- [x] **v0.2:** Konuşmacı ayırma (diarization) → `SPEAKER_00: …`
 - [ ] **v0.3:** Konuşmadan isim çözümleme ("Okan Bey günaydın" → SPEAKER_01 = Okan)
 - [ ] **v0.4:** Whisper'ı Türkçe toplantı verisiyle LoRA fine-tune etme + WER karşılaştırması
 

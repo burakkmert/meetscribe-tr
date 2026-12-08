@@ -5,6 +5,7 @@
 """
 
 import argparse
+import os
 import re
 import sys
 import time
@@ -60,6 +61,16 @@ def build_parser() -> argparse.ArgumentParser:
                         "(ör. 2.0). Gerçek konuşmayı da atlayabilir; varsayılan: 0 = kapalı")
     p.add_argument("--no-word-timestamps", action="store_true",
                    help="Kelime düzeyi zaman damgalarını kapat (biraz daha hızlı)")
+    g = p.add_argument_group("konuşmacı ayırma (v0.2)")
+    g.add_argument("-d", "--diarize", action="store_true",
+                   help="Konuşmacıları ayır: SPEAKER_00, SPEAKER_01, ... "
+                        "(pyannote.audio ve HF_TOKEN gerekir)")
+    g.add_argument("--num-speakers", type=int, default=None,
+                   help="Konuşmacı sayısı biliniyorsa verin (doğruluğu artırır)")
+    g.add_argument("--min-speakers", type=int, default=None)
+    g.add_argument("--max-speakers", type=int, default=None)
+    g.add_argument("--hf-token", default=None,
+                   help="Hugging Face token (varsayılan: HF_TOKEN ortam değişkeni)")
     p.add_argument("-V", "--version", action="version",
                    version=f"%(prog)s {__version__}")
     return p
@@ -75,7 +86,14 @@ def main(argv=None) -> int:
         print(f"Hata: dosya bulunamadı: {', '.join(missing)}", file=sys.stderr)
         return 2
 
-    from .transcriber import TranscribeConfig, Transcriber, print_progress
+    from .transcriber import TranscribeConfig, Transcriber, load_audio, print_progress
+
+    hf_token = args.hf_token or os.environ.get("HF_TOKEN")
+    if args.diarize and not hf_token:
+        print("Hata: --diarize için Hugging Face token gerekli.\n"
+              "  PowerShell:  $env:HF_TOKEN=\"hf_...\"\n"
+              "  Linux/Mac:   export HF_TOKEN=hf_...", file=sys.stderr)
+        return 2
 
     config = TranscribeConfig(
         model=args.model,
@@ -94,6 +112,17 @@ def main(argv=None) -> int:
     transcriber = Transcriber(config)
     print(f"Cihaz: {transcriber.device} ({transcriber.compute_type})", file=sys.stderr)
 
+    diarizer = None
+    if args.diarize:
+        from .diarize import Diarizer
+
+        print("Konuşmacı ayırma modeli yükleniyor ...", file=sys.stderr)
+        try:
+            diarizer = Diarizer(hf_token, device=transcriber.device)
+        except RuntimeError as e:
+            print(f"Hata: {e}", file=sys.stderr)
+            return 3
+
     base = Path(args.output_dir)
     out_dir = base / args.run_name if args.run_name else next_run_dir(base)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -102,7 +131,31 @@ def main(argv=None) -> int:
     for path in inputs:
         print(f"\n▶ {path.name}", file=sys.stderr)
         t0 = time.time()
-        segments, meta = transcriber.transcribe(str(path), on_progress=print_progress)
+        audio = load_audio(str(path))
+        segments, meta = transcriber.transcribe(
+            audio, on_progress=print_progress, source=str(path)
+        )
+
+        if diarizer is not None:
+            from .align import assign_speakers
+
+            print("\n  konuşmacılar ayrılıyor ...", file=sys.stderr, end="")
+            turns = diarizer.diarize(
+                audio,
+                num_speakers=args.num_speakers,
+                min_speakers=args.min_speakers,
+                max_speakers=args.max_speakers,
+            )
+            segments = assign_speakers(segments, turns)
+            speakers = sorted({s.speaker for s in segments if s.speaker})
+            meta["speakers"] = speakers
+            # Ham diarization çıktısı: hata ayıklama ve v0.3 için JSON'a yazılır
+            meta["diarization"] = [
+                {"start": round(t.start, 3), "end": round(t.end, 3), "speaker": t.speaker}
+                for t in turns
+            ]
+            print(f" {len(speakers)} konuşmacı bulundu", file=sys.stderr, end="")
+
         elapsed = time.time() - t0
         meta["elapsed_seconds"] = round(elapsed, 2)
 

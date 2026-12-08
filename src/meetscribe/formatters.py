@@ -29,8 +29,21 @@ def _label(seg: Segment) -> str:
 
 
 def to_txt(segments: List[Segment]) -> str:
-    lines = [f"{_label(s)}{s.text.strip()}" for s in segments if s.text.strip()]
-    return "\n".join(lines) + "\n"
+    segs = [s for s in segments if s.text.strip()]
+    if not any(s.speaker for s in segs):
+        return "\n".join(s.text.strip() for s in segs) + "\n"
+
+    # Konuşmacı varsa: aynı kişinin ardışık cümlelerini tek paragrafta birleştir,
+    # böylece metin bir röportaj dökümü gibi okunur.
+    lines: List[str] = []
+    current = None
+    for s in segs:
+        if s.speaker == current and lines:
+            lines[-1] += " " + s.text.strip()
+        else:
+            lines.append(f"{_label(s)}{s.text.strip()}")
+            current = s.speaker
+    return "\n\n".join(lines) + "\n"
 
 
 def to_srt(segments: List[Segment]) -> str:
