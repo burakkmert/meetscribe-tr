@@ -1,10 +1,14 @@
 """Komut satırı arayüzü.
 
-Örnek:
-    meetscribe toplanti.mp4 -f srt txt -o ciktilar/
+Örnekler:
+    meetscribe toplanti.mp4 -f srt txt
+    meetscribe toplanti.mp4 --diarize --names "Okan,Ayşe,Burak"
+    # Önceki bir çıktının JSON'u üzerinde sadece isim bulmayı tekrar çalıştır:
+    meetscribe outputs/test05/toplanti.json --names "Okan,Ayşe" --assign SPEAKER_02=Burak
 """
 
 import argparse
+import json
 import os
 import re
 import sys
@@ -31,7 +35,9 @@ def build_parser() -> argparse.ArgumentParser:
         prog="meetscribe",
         description="Ses/video kayıtlarını metne döker (faster-whisper).",
     )
-    p.add_argument("inputs", nargs="+", help="Ses veya video dosyaları")
+    p.add_argument("inputs", nargs="+",
+                   help="Ses/video dosyaları ya da daha önce üretilmiş .json çıktıları "
+                        "(JSON verilirse model çalışmaz, sadece isim bulma yapılır)")
     p.add_argument("-o", "--output-dir", default="outputs",
                    help="Ana çıktı klasörü (varsayılan: outputs). Her çalıştırma "
                         "içinde yeni bir test01, test02... klasörü açar")
@@ -71,9 +77,53 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--max-speakers", type=int, default=None)
     g.add_argument("--hf-token", default=None,
                    help="Hugging Face token (varsayılan: HF_TOKEN ortam değişkeni)")
+    n = p.add_argument_group("isim bulma (v0.3)")
+    n.add_argument("--names", default=None,
+                   help="Katılımcı isimleri, virgülle: \"Okan,Ayşe,Burak\". Verilirse "
+                        "sadece bu isimler aranır (yanlış eşleşme azalır)")
+    n.add_argument("--assign", action="append", default=[], metavar="SPEAKER_XX=İsim",
+                   help="Bilinen eşleşmeyi elle ver; birden çok kez kullanılabilir")
+    n.add_argument("--no-names", action="store_true",
+                   help="İsim bulmayı kapat, SPEAKER_XX etiketleri kalsın")
+    n.add_argument("--no-echo-fix", action="store_true",
+                   help="'Berat günaydın. Günaydın.' gibi kendi kendine cevap "
+                        "görünen kısa selamları düzeltme")
     p.add_argument("-V", "--version", action="version",
                    version=f"%(prog)s {__version__}")
     return p
+
+
+def load_json_result(path: Path):
+    from .segment import Segment
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    segments = [Segment.from_dict(d) for d in data.get("segments", [])]
+    meta = data.get("metadata", {})
+    meta["reprocessed_from"] = str(path)
+    return segments, meta
+
+
+def resolve_names(segments, meta, args, manual) -> None:
+    from .names import NameFinder, apply_names, fix_echo_replies, summary_lines
+
+    speakers = sorted({s.speaker for s in segments if s.speaker})
+    if not speakers:
+        return
+    names = args.names.split(",") if args.names else None
+    finder = NameFinder(names)
+    result = finder.resolve(segments, manual=manual)
+    apply_names(segments, result.mapping)
+    meta["names"] = result.to_dict()
+    print("\n  isimler:", file=sys.stderr)
+    for line in summary_lines(result, speakers):
+        print(f"    {line}", file=sys.stderr)
+
+    if not args.no_echo_fix:
+        changes = fix_echo_replies(segments, finder, result.mapping)
+        meta["names"]["kısa_cevap_düzeltmeleri"] = changes
+        for ch in changes:
+            print(f"    düzeltme {ch['zaman']:.1f} sn: \"{ch['cümle']}\" "
+                  f"{ch['eski']} → {ch['yeni']}", file=sys.stderr)
 
 
 def main(argv=None) -> int:
@@ -86,42 +136,53 @@ def main(argv=None) -> int:
         print(f"Hata: dosya bulunamadı: {', '.join(missing)}", file=sys.stderr)
         return 2
 
-    from .transcriber import TranscribeConfig, Transcriber, load_audio, print_progress
+    try:
+        from .names import parse_assignments
 
-    hf_token = args.hf_token or os.environ.get("HF_TOKEN")
-    if args.diarize and not hf_token:
-        print("Hata: --diarize için Hugging Face token gerekli.\n"
-              "  PowerShell:  $env:HF_TOKEN=\"hf_...\"\n"
-              "  Linux/Mac:   export HF_TOKEN=hf_...", file=sys.stderr)
+        manual = parse_assignments(args.assign)
+    except ValueError as e:
+        print(f"Hata: {e}", file=sys.stderr)
         return 2
 
-    config = TranscribeConfig(
-        model=args.model,
-        language=None if args.language == "auto" else args.language,
-        device=args.device,
-        compute_type=args.compute_type,
-        beam_size=args.beam_size,
-        vad=not args.no_vad,
-        initial_prompt=args.prompt,
-        condition_on_previous_text=args.condition,
-        word_timestamps=not args.no_word_timestamps,
-        hallucination_silence_threshold=args.silence_threshold or None,
-    )
+    media = [p for p in inputs if p.suffix.lower() != ".json"]
+    transcriber = diarizer = None
 
-    print(f"Model yükleniyor: {config.model} ...", file=sys.stderr)
-    transcriber = Transcriber(config)
-    print(f"Cihaz: {transcriber.device} ({transcriber.compute_type})", file=sys.stderr)
+    if media:
+        from .transcriber import TranscribeConfig, Transcriber
 
-    diarizer = None
-    if args.diarize:
-        from .diarize import Diarizer
+        hf_token = args.hf_token or os.environ.get("HF_TOKEN")
+        if args.diarize and not hf_token:
+            print("Hata: --diarize için Hugging Face token gerekli.\n"
+                  "  PowerShell:  $env:HF_TOKEN=\"hf_...\"\n"
+                  "  Linux/Mac:   export HF_TOKEN=hf_...", file=sys.stderr)
+            return 2
 
-        print("Konuşmacı ayırma modeli yükleniyor ...", file=sys.stderr)
-        try:
-            diarizer = Diarizer(hf_token, device=transcriber.device)
-        except RuntimeError as e:
-            print(f"Hata: {e}", file=sys.stderr)
-            return 3
+        config = TranscribeConfig(
+            model=args.model,
+            language=None if args.language == "auto" else args.language,
+            device=args.device,
+            compute_type=args.compute_type,
+            beam_size=args.beam_size,
+            vad=not args.no_vad,
+            initial_prompt=args.prompt,
+            condition_on_previous_text=args.condition,
+            word_timestamps=not args.no_word_timestamps,
+            hallucination_silence_threshold=args.silence_threshold or None,
+        )
+
+        print(f"Model yükleniyor: {config.model} ...", file=sys.stderr)
+        transcriber = Transcriber(config)
+        print(f"Cihaz: {transcriber.device} ({transcriber.compute_type})", file=sys.stderr)
+
+        if args.diarize:
+            from .diarize import Diarizer
+
+            print("Konuşmacı ayırma modeli yükleniyor ...", file=sys.stderr)
+            try:
+                diarizer = Diarizer(hf_token, device=transcriber.device)
+            except RuntimeError as e:
+                print(f"Hata: {e}", file=sys.stderr)
+                return 3
 
     base = Path(args.output_dir)
     out_dir = base / args.run_name if args.run_name else next_run_dir(base)
@@ -131,30 +192,39 @@ def main(argv=None) -> int:
     for path in inputs:
         print(f"\n▶ {path.name}", file=sys.stderr)
         t0 = time.time()
-        audio = load_audio(str(path))
-        segments, meta = transcriber.transcribe(
-            audio, on_progress=print_progress, source=str(path)
-        )
 
-        if diarizer is not None:
-            from .align import assign_speakers
+        if path.suffix.lower() == ".json":
+            segments, meta = load_json_result(path)
+        else:
+            from .transcriber import load_audio, print_progress
 
-            print("\n  konuşmacılar ayrılıyor ...", file=sys.stderr, end="")
-            turns = diarizer.diarize(
-                audio,
-                num_speakers=args.num_speakers,
-                min_speakers=args.min_speakers,
-                max_speakers=args.max_speakers,
+            audio = load_audio(str(path))
+            segments, meta = transcriber.transcribe(
+                audio, on_progress=print_progress, source=str(path)
             )
-            segments = assign_speakers(segments, turns)
-            speakers = sorted({s.speaker for s in segments if s.speaker})
-            meta["speakers"] = speakers
-            # Ham diarization çıktısı: hata ayıklama ve v0.3 için JSON'a yazılır
-            meta["diarization"] = [
-                {"start": round(t.start, 3), "end": round(t.end, 3), "speaker": t.speaker}
-                for t in turns
-            ]
-            print(f" {len(speakers)} konuşmacı bulundu", file=sys.stderr, end="")
+
+            if diarizer is not None:
+                from .align import assign_speakers
+
+                print("\n  konuşmacılar ayrılıyor ...", file=sys.stderr, end="")
+                turns = diarizer.diarize(
+                    audio,
+                    num_speakers=args.num_speakers,
+                    min_speakers=args.min_speakers,
+                    max_speakers=args.max_speakers,
+                )
+                segments = assign_speakers(segments, turns)
+                speakers = sorted({s.speaker for s in segments if s.speaker})
+                meta["speakers"] = speakers
+                # Ham diarization çıktısı: hata ayıklama için JSON'a yazılır
+                meta["diarization"] = [
+                    {"start": round(t.start, 3), "end": round(t.end, 3), "speaker": t.speaker}
+                    for t in turns
+                ]
+                print(f" {len(speakers)} konuşmacı bulundu", file=sys.stderr, end="")
+
+        if not args.no_names:
+            resolve_names(segments, meta, args, manual)
 
         elapsed = time.time() - t0
         meta["elapsed_seconds"] = round(elapsed, 2)
@@ -166,9 +236,12 @@ def main(argv=None) -> int:
             out_path.write_text(content, encoding="utf-8")
             print(f"\n  ✓ {out_path}", file=sys.stderr, end="")
 
-        speed = meta["duration"] / elapsed if elapsed else 0
-        print(f"\n  süre: {meta['duration']:.0f} sn ses, {elapsed:.0f} sn işlem "
-              f"(~{speed:.1f}x gerçek zaman)", file=sys.stderr)
+        if path.suffix.lower() != ".json":
+            speed = meta["duration"] / elapsed if elapsed else 0
+            print(f"\n  süre: {meta['duration']:.0f} sn ses, {elapsed:.0f} sn işlem "
+                  f"(~{speed:.1f}x gerçek zaman)", file=sys.stderr)
+        else:
+            print("", file=sys.stderr)
 
     return 0
 

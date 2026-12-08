@@ -14,6 +14,7 @@ meetscribe toplanti.mp4 -f txt srt
 - GPU (CUDA) varsa otomatik kullanır, yoksa CPU'da int8 ile çalışır
 - `--prompt` ile kurum içi terim ve isim ipucu verilebilir
 - **Konuşmacı ayırma (v0.2):** `SPEAKER_00: … / SPEAKER_01: …` (pyannote community-1)
+- **İsim bulma (v0.3):** "Berat günaydın" → cevap veren konuşmacı = Berat; `SPEAKER_01` yerine isim yazılır
 - Her çalıştırma `outputs/test01`, `outputs/test02`… klasörüne kaydedilir
 
 ## Kurulum
@@ -95,6 +96,33 @@ SPEAKER_01: Günaydın.
 
 Nasıl çalışır: Whisper her kelimeye zaman damgası verir, pyannote "kim ne zaman konuştu" aralıklarını çıkarır. Her kelime, zaman olarak en çok örtüştüğü konuşmacıya atanır; tek cümlede konuşmacı değişirse cümle bölünür (`src/meetscribe/align.py`).
 
+## İsim bulma (v0.3)
+
+Konuşmacı ayırma açıkken (`--diarize`) program, konuşmadaki ipuçlarından kimin kim olduğunu bulmaya çalışır. Ek model indirmez, kural tabanlıdır:
+
+| İpucu | Örnek | Sonuç |
+|---|---|---|
+| Hitap | SPEAKER_00: "Berat günaydın." | SPEAKER_00 Berat **değil** |
+| Cevap | ardından SPEAKER_01: "Günaydın." | SPEAKER_01 muhtemelen Berat |
+| Tanıtma | "Merhaba, ben Okan." | konuşan kişi Okan |
+
+Bahsetmeler hitap sayılmaz: "Hüseyin hocam dediği…", "Berat'ın fikri…", "Okan Bey de geldi" gibi cümleler eşleşmeye katılmaz. Emin olunamayan konuşmacılar `SPEAKER_XX` olarak kalır; yanlış isim vermektense boş bırakmak tercih edilir.
+
+```bash
+# Katılımcı listesi verirseniz sadece bu isimler aranır (daha az yanlış eşleşme)
+meetscribe toplanti.mp4 --diarize --names "Okan,Ayşe,Burak"
+
+# Bildiğiniz eşleşmeyi elle verin (ör. kaydı alan kişi sizseniz)
+meetscribe toplanti.mp4 --diarize --assign SPEAKER_02=Burak
+
+# Modeli tekrar çalıştırmadan, önceki JSON çıktısı üzerinde sadece isim bulma
+meetscribe outputs/test05/toplanti.json --names "Okan,Ayşe" --assign SPEAKER_02=Burak
+```
+
+**Kısa cevap düzeltmesi:** pyannote yarım saniyelik cevapları önceki konuşmacıya yazabiliyor. Bir kişi "Berat günaydın." dedikten hemen sonra aynı kişiye "Günaydın." yazılmışsa, bu cevap Berat'a verilir. Berat'ın konuşmacı kimliği bilinmiyorsa satır `Berat (tahmini)` olarak işaretlenir. Kapatmak için `--no-echo-fix`.
+
+Hangi ipucunun hangi sonuca yol açtığı `-f json` çıktısındaki `metadata.names` alanında görülebilir.
+
 ## Bilinen sınırlar
 
 - **Çok kısa cevaplar (< 1 sn)** yanlış kişiye atanabilir. pyannote'un bir sesi tanıması için genelde 1-2 saniyelik konuşma gerekir. Hemen ardından gelen tek kelimelik bir cevap ("Berat günaydın." → "Günaydın.") önceki konuşmacıya yazılabilir. Gerçek toplantılarda konuşmalar daha uzun olduğu için bu sorun daha az görülür.
@@ -113,7 +141,7 @@ pytest
 
 - [x] **v0.1:** Ses/video → txt/srt/vtt/json
 - [x] **v0.2:** Konuşmacı ayırma (diarization) → `SPEAKER_00: …`
-- [ ] **v0.3:** Konuşmadan isim çözümleme ("Okan Bey günaydın" → SPEAKER_01 = Okan)
+- [x] **v0.3:** Konuşmadan isim çözümleme ("Okan Bey günaydın" → SPEAKER_01 = Okan)
 - [ ] **v0.4:** Whisper'ı Türkçe toplantı verisiyle LoRA fine-tune etme + WER karşılaştırması
 
 ## Lisans

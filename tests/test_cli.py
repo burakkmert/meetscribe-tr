@@ -26,3 +26,26 @@ def test_next_run_dir(tmp_path):
     (base / "test07").mkdir()
     (base / "testler").mkdir()  # sayı değil, sayılmamalı
     assert next_run_dir(base).name == "test08"
+
+
+def test_json_input_reprocess_names(tmp_path):
+    import json
+
+    src = tmp_path / "kayit.json"
+    src.write_text(json.dumps({"metadata": {}, "segments": [
+        {"start": 0, "end": 1, "speaker": "SPEAKER_00", "text": "Berat günaydın."},
+        {"start": 1.2, "end": 1.8, "speaker": "SPEAKER_01", "text": "Günaydın."},
+    ]}), encoding="utf-8")
+    out = tmp_path / "out"
+    assert main([str(src), "-o", str(out), "-f", "txt", "json",
+                 "--assign", "SPEAKER_00=Burak"]) == 0
+    txt = (out / "test01" / "kayit.txt").read_text(encoding="utf-8")
+    assert txt == "Burak: Berat günaydın.\n\nBerat: Günaydın.\n"
+    data = json.loads((out / "test01" / "kayit.json").read_text(encoding="utf-8"))
+    assert data["segments"][1]["speaker_id"] == "SPEAKER_01"
+    assert data["metadata"]["names"]["eşleşmeler"] == {"SPEAKER_00": "Burak", "SPEAKER_01": "Berat"}
+
+    # Çıktı JSON'u tekrar işlenebilmeli (isimler orijinal kimliğe döner)
+    assert main([str(out / "test01" / "kayit.json"), "-o", str(out), "--no-names",
+                 "-f", "txt"]) == 0
+    assert (out / "test02" / "kayit.txt").read_text(encoding="utf-8").startswith("SPEAKER_00:")
