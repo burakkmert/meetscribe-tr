@@ -1,0 +1,23 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+
+# Kayıtlar ve çıktılar repoya girmesin (gizlilik!)
+*.mp3
+*.wav
+*.m4a
+*.mp4
+*.mkv
+*.srt
+*.vtt
+outputs/
+ciktilar/
+data/
+
+*.txt
+*.json
