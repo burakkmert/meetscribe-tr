@@ -21,6 +21,7 @@ diarize = ["pyannote.audio>=4.0"]
 
 [project.scripts]
 meetscribe = "meetscribe.cli:main"
+meetscribe-eval = "meetscribe.evaluate:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

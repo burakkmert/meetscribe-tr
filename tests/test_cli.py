@@ -49,3 +49,41 @@ def test_json_input_reprocess_names(tmp_path):
     assert main([str(out / "test01" / "kayit.json"), "-o", str(out), "--no-names",
                  "-f", "txt"]) == 0
     assert (out / "test02" / "kayit.txt").read_text(encoding="utf-8").startswith("SPEAKER_00:")
+
+
+def test_settings_saved_in_json(tmp_path, monkeypatch):
+    """Model yüklemeden: transcriber modülünü sahtesiyle değiştir."""
+    import json
+    import sys
+    import types
+
+    from meetscribe.segment import Segment
+
+    fake = types.ModuleType("meetscribe.transcriber")
+
+    class TranscribeConfig:
+        def __init__(self, **kw):
+            self.__dict__.update(kw)
+
+    class Transcriber:
+        device, compute_type = "cpu", "int8"
+
+        def __init__(self, cfg):
+            pass
+
+        def transcribe(self, audio, on_progress=None, source=None):
+            return [Segment(0, 1, "Merhaba")], {"duration": 1.0}
+
+    fake.TranscribeConfig, fake.Transcriber = TranscribeConfig, Transcriber
+    fake.load_audio = lambda p: None
+    fake.print_progress = lambda *a: None
+    monkeypatch.setitem(sys.modules, "meetscribe.transcriber", fake)
+
+    media = tmp_path / "kayit.mp4"
+    media.write_bytes(b"")
+    out = tmp_path / "out"
+    assert main([str(media), "-o", str(out), "-f", "json", "--prompt", "X, Y"]) == 0
+    meta = json.loads((out / "test01" / "kayit.json").read_text(encoding="utf-8"))["metadata"]
+    assert meta["settings"]["prompt"] == "X, Y"
+    assert meta["settings"]["condition_on_previous_text"] is False
+    assert meta["settings"]["diarize"] is False

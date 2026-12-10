@@ -202,6 +202,17 @@ def main(argv=None) -> int:
             segments, meta = transcriber.transcribe(
                 audio, on_progress=print_progress, source=str(path)
             )
+            # Hangi çıktının hangi ayarla üretildiği sonradan belli olsun
+            meta["settings"] = {
+                "prompt": config.initial_prompt,
+                "beam_size": config.beam_size,
+                "vad": config.vad,
+                "condition_on_previous_text": config.condition_on_previous_text,
+                "word_timestamps": config.word_timestamps,
+                "silence_threshold": config.hallucination_silence_threshold,
+                "diarize": diarizer is not None,
+                "num_speakers": args.num_speakers,
+            }
 
             if diarizer is not None:
                 from .align import assign_speakers

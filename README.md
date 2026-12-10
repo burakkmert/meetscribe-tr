@@ -7,7 +7,7 @@
 Türkçe toplantı, ses ve video kayıtlarını **tamamen yerel olarak** metne döken bir komut satırı aracı. Konuşmacıları ayırır ve konuşmadaki hitaplardan **kimin kim olduğunu bulur**. Kayıtlarınız bilgisayarınızdan dışarı çıkmaz.
 
 ```bash
-meetscribe toplanti.mp4 --diarize --assign SPEAKER_02=Burak
+meetscribe toplanti.mp4 --diarize --assign SPEAKER_02=Y
 ```
 
 ```text
@@ -15,9 +15,9 @@ SPEAKER_00: Aynı yolun yolcusuyuz. Bak aynı yolun yolcusuyuz.
 
 SPEAKER_01: Ben çok tehlikeli ya. Benim gidecek yolum yok.
 
-Burak: Mesela ben sana Berat günaydın diyeceğim. Sen de günaydın de. Berat günaydın.
+Y: Mesela ben sana X günaydın diyeceğim. Sen de günaydın de. X günaydın.
 
-Berat (tahmini): Günaydın.
+X (tahmini): Günaydın.
 ```
 
 ## Nasıl çalışır
@@ -35,7 +35,7 @@ flowchart LR
 1. **Transkripsiyon:** [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (`large-v3-turbo`) her kelimeyi zaman damgasıyla çıkarır.
 2. **Konuşmacı ayırma:** [pyannote](https://github.com/pyannote/pyannote-audio) `community-1` sesi konuşmacılara böler.
 3. **Eşleştirme:** Her cümle, zaman olarak en çok örtüştüğü konuşmacıya atanır. Konuşmacı yalnızca cümle sınırında değişebilir.
-4. **İsim bulma:** "Berat günaydın" diyen kişi Berat değildir; hemen cevap veren muhtemelen Berat'tır. "Ben Okan" diyen kişi Okan'dır. Bahsetmeler ("Hüseyin hocam dediği…") hitap sayılmaz.
+4. **İsim bulma:** "X günaydın" diyen kişi X değildir; hemen cevap veren muhtemelen X'tir. "Ben Okan" diyen kişi Okan'dır. Bahsetmeler ("Z hocam dediği…") hitap sayılmaz.
 
 ## Özellikler
 
@@ -45,7 +45,7 @@ flowchart LR
 - GPU (CUDA) varsa otomatik kullanır, yoksa CPU'da int8 ile çalışır
 - `--prompt` ile kurum içi terim ve isim ipucu verilebilir
 - **Konuşmacı ayırma (v0.2):** `SPEAKER_00: … / SPEAKER_01: …` (pyannote community-1)
-- **İsim bulma (v0.3):** "Berat günaydın" → cevap veren konuşmacı = Berat; `SPEAKER_01` yerine isim yazılır
+- **İsim bulma (v0.3):** "X günaydın" → cevap veren konuşmacı = X; `SPEAKER_01` yerine isim yazılır
 - Her çalıştırma `outputs/test01`, `outputs/test02`… klasörüne kaydedilir
 
 ## Kurulum
@@ -120,7 +120,7 @@ meetscribe toplanti.mp4 --diarize --num-speakers 2   # sayı biliniyorsa daha do
 Örnek `.txt` çıktısı:
 
 ```
-SPEAKER_00: Mesela ben sana Berat günaydın diyeceğim. Sen de günaydın de. Berat günaydın.
+SPEAKER_00: Mesela ben sana X günaydın diyeceğim. Sen de günaydın de. X günaydın.
 
 SPEAKER_01: Günaydın.
 ```
@@ -133,30 +133,77 @@ Konuşmacı ayırma açıkken (`--diarize`) program, konuşmadaki ipuçlarından
 
 | İpucu | Örnek | Sonuç |
 |---|---|---|
-| Hitap | SPEAKER_00: "Berat günaydın." | SPEAKER_00 Berat **değil** |
-| Cevap | ardından SPEAKER_01: "Günaydın." | SPEAKER_01 muhtemelen Berat |
+| Hitap | SPEAKER_00: "X günaydın." | SPEAKER_00 X **değil** |
+| Cevap | ardından SPEAKER_01: "Günaydın." | SPEAKER_01 muhtemelen X |
 | Tanıtma | "Merhaba, ben Okan." | konuşan kişi Okan |
 
-Bahsetmeler hitap sayılmaz: "Hüseyin hocam dediği…", "Berat'ın fikri…", "Okan Bey de geldi" gibi cümleler eşleşmeye katılmaz. Emin olunamayan konuşmacılar `SPEAKER_XX` olarak kalır; yanlış isim vermektense boş bırakmak tercih edilir.
+Bahsetmeler hitap sayılmaz: "Z hocam dediği…", "X'in fikri…", "Okan Bey de geldi" gibi cümleler eşleşmeye katılmaz. Emin olunamayan konuşmacılar `SPEAKER_XX` olarak kalır; yanlış isim vermektense boş bırakmak tercih edilir.
 
 ```bash
 # Katılımcı listesi verirseniz sadece bu isimler aranır (daha az yanlış eşleşme)
-meetscribe toplanti.mp4 --diarize --names "Okan,Ayşe,Burak"
+meetscribe toplanti.mp4 --diarize --names "Okan,Ayşe,Mert"
 
 # Bildiğiniz eşleşmeyi elle verin (ör. kaydı alan kişi sizseniz)
-meetscribe toplanti.mp4 --diarize --assign SPEAKER_02=Burak
+meetscribe toplanti.mp4 --diarize --assign SPEAKER_02=Mert
 
 # Modeli tekrar çalıştırmadan, önceki JSON çıktısı üzerinde sadece isim bulma
-meetscribe outputs/test05/toplanti.json --names "Okan,Ayşe" --assign SPEAKER_02=Burak
+meetscribe outputs/test05/toplanti.json --names "Okan,Ayşe" --assign SPEAKER_02=Mert
 ```
 
-**Kısa cevap düzeltmesi:** pyannote yarım saniyelik cevapları önceki konuşmacıya yazabiliyor. Bir kişi "Berat günaydın." dedikten hemen sonra aynı kişiye "Günaydın." yazılmışsa, bu cevap Berat'a verilir. Berat'ın konuşmacı kimliği bilinmiyorsa satır `Berat (tahmini)` olarak işaretlenir. Kapatmak için `--no-echo-fix`.
+**Kısa cevap düzeltmesi:** pyannote yarım saniyelik cevapları önceki konuşmacıya yazabiliyor. Bir kişi "X günaydın." dedikten hemen sonra aynı kişiye "Günaydın." yazılmışsa, bu cevap X'e verilir. X'in konuşmacı kimliği bilinmiyorsa satır `X (tahmini)` olarak işaretlenir. Kapatmak için `--no-echo-fix`.
 
 Hangi ipucunun hangi sonuca yol açtığı `-f json` çıktısındaki `metadata.names` alanında görülebilir.
 
+## Doğruluğu ölçmek (WER)
+
+Kaydı dinleyip doğru metni elle `referans.txt` olarak yazın, sonra model çıktısıyla karşılaştırın:
+
+```bash
+python -m meetscribe.evaluate referans.txt outputs/test05/kayit.txt
+# Birden çok çıktıyı karşılaştır (ör. --prompt ile ve onsuz):
+python -m meetscribe.evaluate referans.txt outputs/test05/kayit.txt outputs/test06/kayit.txt
+```
+
+Örnek çıktı (sayılar temsilidir):
+
+```text
+WER: %18.4   (kelime hata oranı, düşük = iyi)
+En sık karıştırılanlar (doğrusu → modelin yazdığı):
+  1x  whisperı → bisperi
+  1x  a → al
+```
+
+Konuşmacı etiketleri, noktalama ve büyük/küçük harf yok sayılır; sadece kelimeler karşılaştırılır. Referansı duyduğunuz gibi yazdıysanız (`yapacam`, `biliyo`, `burda`) `--loose` ekleyin; model bunları standart yazdığı için (`yapacağım`) aksi halde hata sayılır. Bu ölçüm v0.4'teki fine-tune'un gerçekten işe yarayıp yaramadığını göstermek için kullanılacak.
+
+## İnternetsiz kullanım
+
+Modeller bir kez indirildikten sonra bilgisayarınızda saklanır. İnternet yavaşsa veya yoksa, programın Hugging Face'e bağlanmaya çalışıp beklemesini önlemek için:
+
+```powershell
+$env:HF_HUB_OFFLINE="1"
+```
+
+## Deney: ayarların doğruluğa etkisi
+
+2 dakikalık, 3 kişilik, gürültülü ve şiveli gündelik bir konuşma kaydı elle yazıya döküldü (257 kelime) ve farklı ayarlarla üretilen transkriptler buna göre ölçüldü (`large-v3-turbo`, CPU int8, `--loose`):
+
+| Ayar | WER | CER | Not |
+|---|---|---|---|
+| Whisper varsayılanları | %48,2 | %32,5 | "Gitsin. Gitsin. Gitsin…" tekrar döngüsü |
+| Tekrar önleme + kelime zaman damgası + sessizlik atlama (2 sn) | %48,6 | %36,1 | Kaydın son 15 saniyesi kayboldu |
+| **Tekrar önleme + kelime zaman damgası (şu anki varsayılan)** | **%37,0** | **%22,8** | |
+| + uzun `--prompt` (isimler + 5 terim) | %48,6 | %36,1 | Model kaydın %88'inde durdu, son kısım yazılmadı |
+| + kısa `--prompt` (sadece 2 isim) | %36,6 | %21,6 | 1 kelime fark; anlamlı bir iyileşme değil |
+
+Çıkarımlar:
+
+- `condition_on_previous_text=False` ve kelime zaman damgaları en büyük kazancı sağladı (~11 puan).
+- Sessizlik atlama ve uzun prompt bu kayıtta zararlı oldu; ikisi de varsayılan olarak kapalı.
+- Kalan hataların çoğu üst üste konuşma, dolgu kelimeleri ("tamam", "heh") ve şiveden kaynaklanıyor. Bunlar ayarla değil, fine-tune ile (v0.4) iyileştirilebilir.
+
 ## Bilinen sınırlar
 
-- **Çok kısa cevaplar (< 1 sn)** yanlış kişiye atanabilir. pyannote'un bir sesi tanıması için genelde 1-2 saniyelik konuşma gerekir. Hemen ardından gelen tek kelimelik bir cevap ("Berat günaydın." → "Günaydın.") önceki konuşmacıya yazılabilir. Gerçek toplantılarda konuşmalar daha uzun olduğu için bu sorun daha az görülür.
+- **Çok kısa cevaplar (< 1 sn)** yanlış kişiye atanabilir. pyannote'un bir sesi tanıması için genelde 1-2 saniyelik konuşma gerekir. Hemen ardından gelen tek kelimelik bir cevap ("X günaydın." → "Günaydın.") önceki konuşmacıya yazılabilir. Gerçek toplantılarda konuşmalar daha uzun olduğu için bu sorun daha az görülür.
 - **Mikrofona uzaklık önemli:** Kaydı alan kişinin sesi baskın olur, uzaktaki kişilerin kısa sözleri kaçabilir. Telefonu masanın ortasına koymak sonucu iyileştirir.
 - **Üst üste konuşma:** Aynı anda konuşulan kısımlar tek kişiye atanır; transkriptte de kelime hataları artar.
 - **Şive ve argo:** Whisper genel Türkçe üzerine eğitildiği için yöresel söyleyişlerde hata yapabilir (v0.4'te fine-tune ile iyileştirilecek).
@@ -173,6 +220,7 @@ pytest
 - [x] **v0.1:** Ses/video → txt/srt/vtt/json
 - [x] **v0.2:** Konuşmacı ayırma (diarization) → `SPEAKER_00: …`
 - [x] **v0.3:** Konuşmadan isim çözümleme ("Okan Bey günaydın" → SPEAKER_01 = Okan)
+- [x] **Ölçüm:** WER/CER aracı ve ayar deneyi
 - [ ] **v0.4:** Whisper'ı Türkçe toplantı verisiyle LoRA fine-tune etme + WER karşılaştırması
 
 ## Lisans
