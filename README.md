@@ -183,6 +183,15 @@ Modeller bir kez indirildikten sonra bilgisayarınızda saklanır. İnternet yav
 $env:HF_HUB_OFFLINE="1"
 ```
 
+## Fine-tune (v0.4, hazırlanıyor)
+
+[`notebooks/kaggle_finetune.ipynb`](notebooks/kaggle_finetune.ipynb), Kaggle'ın ücretsiz T4 GPU'sunda `whisper-large-v3-turbo` modelini [ISSAI Turkish Speech Corpus](https://huggingface.co/datasets/issai/Turkish_Speech_Corpus) ile LoRA yöntemiyle eğitir. Veri Kaggle'a akış halinde iner; kendi bilgisayarınıza bir şey indirmeniz gerekmez.
+
+1. Kaggle'da **New Notebook → File → Import Notebook** ile bu dosyayı açın.
+2. **Settings:** Accelerator `GPU T4 x2`, Internet `On`.
+3. *(İsteğe bağlı)* Toplantı test kaydınızı ve `referans.txt` dosyasını özel bir Kaggle veri seti (`meetscribe-test`) olarak ekleyin; notebook eğitim öncesi ve sonrası WER'i karşılaştırır.
+4. **Run All.** Sonunda `meetscribe-tr-turbo-ct2.zip` çıkar; açıp `meetscribe toplanti.mp4 -m <klasör>` ile kullanın.
+
 ## Deney: ayarların doğruluğa etkisi
 
 2 dakikalık, 3 kişilik, gürültülü ve şiveli gündelik bir konuşma kaydı elle yazıya döküldü (257 kelime) ve farklı ayarlarla üretilen transkriptler buna göre ölçüldü (`large-v3-turbo`, CPU int8, `--loose`):
